@@ -4,9 +4,9 @@ Phân tích ván đã đấu trên chess.com theo kiểu Game Review, dùng Stoc
 Chỉ hỗ trợ **Linux x86-64 + Google Chrome**.
 
 ## Cài đặt
-1. `bash host/install.sh` — đăng ký native host cho Chrome (ghi `~/.config/google-chrome/NativeMessagingHosts/com.chessreview.stockfish.json`).
+1. Đăng ký native host cho Chrome, không cần script: copy `host/com.chessreview.stockfish.json` vào `~/.config/google-chrome/NativeMessagingHosts/` (tạo thư mục nếu chưa có). Nếu repo nằm ở chỗ khác, sửa `path` trong file đó thành đường dẫn tuyệt đối tới `host/host.js` và `chmod +x host/host.js`.
 2. Chrome → `chrome://extensions` → bật Developer mode → **Load unpacked** → chọn thư mục `extension/`.
-   Extension ID cố định là `hpihonfpekjfimkgmoiplehoncckkkfg` (từ `manifest.json` `"key"`); nếu đổi key, chạy lại `host/install.sh`.
+   Extension ID cố định là `hpihonfpekjfimkgmoiplehoncckkkfg` (từ `manifest.json` `"key"`); nếu đổi key, sửa `allowed_origins` trong file host manifest.
 3. Muốn dùng binary khác: sửa `host/config.json` (đường dẫn tuyệt đối, hoặc tương đối so với `host/`), rồi bấm **Phân tích lại** cho ván đã lưu.
 
 ## Dùng

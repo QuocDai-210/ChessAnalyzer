@@ -1,0 +1,7 @@
+{
+  "name": "com.chessreview.stockfish",
+  "description": "Stockfish bridge for Game Review",
+  "path": "/home/quocdai210/Projects/chess/host/host.js",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://hpihonfpekjfimkgmoiplehoncckkkfg/"]
+}

@@ -1,6 +1,6 @@
 import { parseOption, parseInfo, parseBestmove } from './uci-parse.js';
 
-const HINT = 'Không kết nối được engine. Chạy `bash host/install.sh` rồi tải lại extension.';
+const HINT = 'Không kết nối được engine. Copy `host/com.chessreview.stockfish.json` vào `~/.config/google-chrome/NativeMessagingHosts/` (xem README) rồi tải lại extension.';
 
 export class Engine {
   constructor(transport) {

@@ -30,7 +30,7 @@ test('init rejects with install hint on host error', async () => {
   const t = fake(() => []);
   const p = new Engine(t).init();
   t.emit({ t: 'error', message: 'boom' });
-  await assert.rejects(p, /install\.sh/);
+  await assert.rejects(p, /NativeMessagingHosts/);
 });
 test('analyze sends commands in order and returns lines sorted by multipv', async () => {
   const t = fake((l) => l.startsWith('go ') ? [
