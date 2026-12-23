@@ -1,6 +1,6 @@
 // Runs on chess.com. When a game ends it reads the move list from the page and offers to analyse it.
 // shortcut: selectors checked against a finished game page (2026-12), update them if chess.com changes its markup.
-// Silent: PGN is rebuilt from the page's move list (a PGN already sitting in the DOM wins); no dialog is opened or clicked.
+// On "Phân tích": Share dialog -> PGN tab -> read PGN -> close; the rebuilt move list is only a fallback.
 const SEL = {
   over: '.game-over-modal-shell-content, .game-over-modal-header-component',
   name: '.user-username-component, [data-test-element="user-tagline-username"]',
@@ -40,6 +40,27 @@ async function waitPgn() {
   return null;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Clicks Share, switches to the PGN tab, reads the full PGN (headers, Elo, clocks), closes the dialog. null if anything is missing.
+async function pgnFromShare() {
+  const btn = document.querySelector('button[aria-label="Chia sẻ"], button[aria-label="Share"]');
+  if (!btn) return null;
+  btn.click();
+  let ta = null;
+  for (let i = 0; i < 15 && !ta; i++) {
+    await sleep(200);
+    [...document.querySelectorAll('button.cc-tab-item-component')].find((b) => /^\s*pgn\s*$/i.test(b.textContent))?.click();
+    ta = document.querySelector('textarea[name="pgn"]');
+    if (ta && !isPgn(ta.value)) ta = null;
+  }
+  if (!ta) return null;
+  const pgn = ta.value;
+  const modal = ta.closest('[role="dialog"], .cc-modal-component') ?? document;
+  modal.querySelector('button[aria-label="Đóng"], button[aria-label="Close"]')?.click();
+  return pgn;
+}
+
 function popup(pgn) {
   document.getElementById('sgr-popup')?.remove();
   const d = document.createElement('div');
@@ -52,8 +73,8 @@ function popup(pgn) {
   go.textContent = 'Phân tích';
   go.style.cssText = 'background:#81b64c;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer';
   go.onclick = async () => {
-    try { await chrome.runtime.sendMessage({ type: 'analyze', pgn }); d.remove(); } // pgn null: just opens the review page
-    catch { msg.textContent = 'Extension vừa được reload: tải lại trang này.'; }
+    try { go.disabled = true; const full = await pgnFromShare() ?? pgn; await chrome.runtime.sendMessage({ type: 'analyze', pgn: full }); d.remove(); } // pgn null: just opens the review page
+    catch { go.disabled = false; msg.textContent = 'Extension vừa được reload: tải lại trang này.'; }
   };
   d.append(go);
   const x = document.createElement('button');
