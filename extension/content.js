@@ -1,9 +1,8 @@
 // Runs on chess.com. When a game ends it reads the move list from the page and offers to analyse it.
-// shortcut: selectors are guessed from chess.com's current markup (untested on a live game), update them if chess.com changes it.
+// shortcut: selectors checked against a finished game page (2026-12), update them if chess.com changes its markup.
 // Silent: PGN is rebuilt from the page's move list (a PGN already sitting in the DOM wins); no dialog is opened or clicked.
 const SEL = {
-  over: '.game-over-modal-content, .game-over-header-component, [data-cy="game-over-modal"], .board-modal-container-container .game-over-modal-shell-content',
-  ply: '[data-ply]',
+  over: '.game-over-modal-shell-content, .game-over-modal-header-component',
   name: '.user-username-component, [data-test-element="user-tagline-username"]',
 };
 
@@ -14,28 +13,22 @@ function buildPgn(sans, white = '?', black = '?', result = '*') {
 }
 
 function readSans() {
-  const seen = new Map();
-  for (const el of document.querySelectorAll(SEL.ply)) {
-    const n = +el.dataset.ply;
-    const fig = el.querySelector('[data-figurine]')?.dataset.figurine ?? '';
-    const txt = (el.textContent ?? '').trim();
-    if (n && txt && !seen.has(n)) seen.set(n, fig + txt);
-  }
-  return [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  return [...document.querySelectorAll('.main-line-ply')]
+    .map((el) => (el.querySelector('[data-figurine]')?.dataset.figurine ?? '') + (el.textContent ?? '').trim())
+    .filter(Boolean);
 }
 
 function readGame() {
   const sans = readSans();
   if (!sans.length) return null;
-  const names = [...document.querySelectorAll(SEL.name)].map((e) => e.textContent.trim());
-  const flipped = !!document.querySelector('wc-chess-board.flipped, .board.flipped');
-  const [top, bottom] = names; // top player first in the DOM
+  const names = [...document.querySelectorAll(SEL.name)].map((e) => e.textContent.trim()); // top player first
+  const flipped = !!document.querySelector('.clock-top.clock-white'); // White's clock on top = White is the top player
+  const [top, bottom] = names;
   const [white, black] = flipped ? [top, bottom] : [bottom, top];
-  return buildPgn(sans, white, black);
+  const hdr = document.querySelector('.game-over-modal-header-component')?.className ?? '';
+  const result = /whiteWon/.test(hdr) ? '1-0' : /blackWon/.test(hdr) ? '0-1' : /draw/i.test(hdr) ? '1/2-1/2' : '*';
+  return buildPgn(sans, white, black, result);
 }
-
-const isPgn = (t) => /^\s*\[\w+ "/.test(t ?? '') || /^\s*1\.\s*\S+/.test(t ?? '');
-const findPgn = () => [...document.querySelectorAll('textarea, input')].map((e) => e.value).find(isPgn) ?? null;
 
 function popup(pgn) {
   document.getElementById('sgr-popup')?.remove();
