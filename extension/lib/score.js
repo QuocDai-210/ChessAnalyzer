@@ -11,7 +11,7 @@ export function moveAccuracy(winBefore, winAfter, factor) {
   return clamp(103.1668 * Math.exp(-factor * (winBefore - winAfter)) - 3.1669, 0, 100);
 }
 
-// Plain mean of per-move accuracy. Fitted to 46 chess.com accuracies (MAE 3.8 vs 8.9 for lichess' weighted+harmonic mean).
+// Plain mean of per-move accuracy. Fitted to 124 chess.com accuracies at depth 18 (k 0.003, f 0.17: MAE 5.0 vs 8.9 for lichess' weighted+harmonic mean).
 export function gameAccuracy(perMove) {
   if (!perMove.length) return null;
   return perMove.reduce((a, m) => a + m.acc, 0) / perMove.length;
