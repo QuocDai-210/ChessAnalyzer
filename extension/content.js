@@ -46,15 +46,16 @@ function popup(pgn) {
   d.id = 'sgr-popup';
   d.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647;background:#262421;color:#fff;font:14px sans-serif;padding:14px 16px;border-radius:8px;box-shadow:0 4px 18px #0008;display:flex;gap:12px;align-items:center';
   const msg = document.createElement('span');
-  msg.textContent = pgn ? 'Ván đã kết thúc.' : 'Ván kết thúc nhưng không đọc được nước đi.';
+  msg.textContent = pgn ? 'Ván đã kết thúc.' : `Không đọc được nước đi (${readSans().length} nước, ${document.querySelectorAll('.node').length} node).`;
   d.append(msg);
-  if (pgn) {
-    const go = document.createElement('button');
-    go.textContent = 'Phân tích';
-    go.style.cssText = 'background:#81b64c;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer';
-    go.onclick = () => { chrome.runtime.sendMessage({ type: 'analyze', pgn }); d.remove(); };
-    d.append(go);
-  }
+  const go = document.createElement('button');
+  go.textContent = 'Phân tích';
+  go.style.cssText = 'background:#81b64c;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer';
+  go.onclick = async () => {
+    try { await chrome.runtime.sendMessage({ type: 'analyze', pgn }); d.remove(); } // pgn null: just opens the review page
+    catch { msg.textContent = 'Extension vừa được reload: tải lại trang này.'; }
+  };
+  d.append(go);
   const x = document.createElement('button');
   x.textContent = '×';
   x.style.cssText = 'background:none;border:0;color:#aaa;font-size:18px;cursor:pointer';
