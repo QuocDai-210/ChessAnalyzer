@@ -7,9 +7,7 @@
   "permissions": [
     "nativeMessaging",
     "storage",
-    "unlimitedStorage",
-    "alarms",
-    "notifications"
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://api.chess.com/*"
@@ -23,5 +21,18 @@
   },
   "action": {
     "default_title": "Stockfish Game Review"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.chess.com/game/*",
+        "https://www.chess.com/play/*",
+        "https://www.chess.com/live*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }
