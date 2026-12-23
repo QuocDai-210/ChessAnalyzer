@@ -1,6 +1,6 @@
 // Runs on chess.com. When a game ends it reads the move list from the page and offers to analyse it.
 // shortcut: selectors are guessed from chess.com's current markup (untested on a live game), update them if chess.com changes it.
-// PGN comes from the Share dialog (full headers); the move list on the page is only a fallback.
+// Silent: PGN is rebuilt from the page's move list (a PGN already sitting in the DOM wins); no dialog is opened or clicked.
 const SEL = {
   over: '.game-over-modal-content, .game-over-header-component, [data-cy="game-over-modal"], .board-modal-container-container .game-over-modal-shell-content',
   ply: '[data-ply]',
@@ -36,22 +36,6 @@ function readGame() {
 
 const isPgn = (t) => /^\s*\[\w+ "/.test(t ?? '') || /^\s*1\.\s*\S+/.test(t ?? '');
 const findPgn = () => [...document.querySelectorAll('textarea, input')].map((e) => e.value).find(isPgn) ?? null;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const byText = (sel, re) => [...document.querySelectorAll(sel)].find((e) => re.test(`${e.textContent} ${e.getAttribute('aria-label') ?? ''} ${e.title ?? ''} ${e.dataset?.cy ?? ''}`));
-
-// Opens chess.com's Share dialog, switches to its PGN tab, reads the text, closes the dialog again.
-async function pgnFromShare() {
-  let pgn = findPgn();
-  if (pgn) return pgn;
-  byText('button, a, [role=button], [role=tab]', /share|chia sẻ/i)?.click();
-  for (let i = 0; i < 10 && !pgn; i++) {
-    await sleep(200);
-    byText('button, [role=tab], .share-menu-tab-selector-tab, a', /^\s*pgn\s*$/i)?.click();
-    pgn = findPgn();
-  }
-  if (pgn) document.querySelector('[aria-label*="close" i], .ui_outside-close-component, .ui_modal-close-icon')?.click();
-  return pgn;
-}
 
 function popup(pgn) {
   document.getElementById('sgr-popup')?.remove();
@@ -80,7 +64,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
   let shown = false;
   new MutationObserver(() => {
     const over = !!document.querySelector(SEL.over);
-    if (over && !shown) { shown = true; setTimeout(async () => popup((await pgnFromShare()) ?? readGame()), 500); } // let the move list settle
+    if (over && !shown) { shown = true; setTimeout(() => popup(findPgn() ?? readGame()), 500); } // let the move list settle
     if (!over) shown = false; // next game on the same tab
   }).observe(document.body, { childList: true, subtree: true });
 }
