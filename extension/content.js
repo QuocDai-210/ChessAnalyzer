@@ -34,12 +34,13 @@ function readGame() {
 async function waitPgn() {
   for (let i = 0; i < 8; i++) {
     await new Promise((r) => setTimeout(r, 500));
-    const pgn = findPgn() ?? readGame();
+    const pgn = readGame();
     if (pgn) return pgn;
   }
   return null;
 }
 
+const isPgn = (t) => /^\s*\[\w+ "/.test(t ?? '');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Clicks Share, switches to the PGN tab, reads the full PGN (headers, Elo, clocks), closes the dialog. null if anything is missing.
