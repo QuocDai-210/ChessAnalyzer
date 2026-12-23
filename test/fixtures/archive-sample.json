@@ -1,0 +1,13 @@
+{ "games": [
+  { "url": "https://www.chess.com/game/live/1001", "end_time": 1700000300, "rated": true, "time_class": "blitz", "time_control": "300", "rules": "chess",
+    "pgn": "[White \"Alice\"]\n[Black \"Bob\"]\n\n1. e4 e5 1-0",
+    "white": { "username": "Alice", "rating": 1500, "result": "win" }, "black": { "username": "bob", "rating": 1480, "result": "resigned" } },
+  { "url": "https://www.chess.com/game/live/1002", "end_time": 1700000100, "rated": false, "time_class": "rapid", "time_control": "600", "rules": "chess",
+    "pgn": "[White \"carol\"]\n[Black \"alice\"]\n\n1. d4 d5 0-1",
+    "white": { "username": "carol", "rating": 1400, "result": "checkmated" }, "black": { "username": "alice", "rating": 1510, "result": "win" } },
+  { "url": "https://www.chess.com/game/daily/2003", "end_time": 1700000200, "rated": true, "time_class": "daily", "time_control": "1/86400", "rules": "chess",
+    "pgn": "[White \"alice\"]\n[Black \"dave\"]\n\n1. c4 c5 1/2-1/2",
+    "white": { "username": "alice", "rating": 1505, "result": "repetition" }, "black": { "username": "dave", "rating": 1490, "result": "repetition" } },
+  { "url": "https://www.chess.com/game/live/9", "end_time": 1700000400, "rules": "chess960",
+    "pgn": "x", "white": { "username": "alice", "rating": 1, "result": "win" }, "black": { "username": "erin", "rating": 1, "result": "resigned" } }
+] }

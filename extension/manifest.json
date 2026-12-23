@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Stockfish Game Review",
+  "version": "0.1.0",
+  "description": "Phân tích ván đã đấu trên chess.com bằng Stockfish local.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAl91sH9B12EQauV86SQXoF9C1SJE94qjT/UwGQKWk641szsPwtDdh3WMl4+Pfemo+5QGvpZO0QEZiF1hguG47BGW2sVTal43e+uDBsdqSo+2+iGr8YAG4Hm43/DZA53+8YUhHOx97TbR/33TI5USc1+TqPTSA2L0l0gotpCT03y/DdwUSVYIcGYeSfH0jZwBLwqmJlUKKUFTkSmQ24/62NT+8UkwHvFnT6GingdZM9nLP3IIslycGwmYcGT/8mGK7sjg2qUjEvGgbYNXg4kneCJ0U3AslOKA8Lslu+8Ax1AlSDbpTibpXAUtjKbxmQwPKQD1awfBjQ9rM5Z8tF+9MEQIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://api.chess.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "icons": {
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Stockfish Game Review"
+  }
+}

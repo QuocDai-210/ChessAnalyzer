@@ -1,0 +1,254 @@
+import { Chess } from './vendor/chess.js';
+import { Engine, connectNativeTransport } from './lib/engine.js';
+import { parseGame, analyzeGame, LABELS } from './lib/analyzer.js';
+import { loadParams, saveParams, validateUci } from './lib/params.js';
+import { mountParamsPanel } from './lib/ui-params.js';
+import { loadOpenings } from './lib/openings.js';
+import { mountBoard } from './lib/ui-board.js';
+import { renderGraph } from './lib/ui-graph.js';
+import { coachText } from './lib/coach.js';
+import { esc } from './lib/html.js';
+import { badgeHtml } from './lib/badge.js';
+import { PHASES } from './lib/phase.js';
+import { cacheKey, createCache, idbStore } from './lib/cache.js';
+
+const cache = createCache(idbStore(), 20);
+
+const $ = (id) => document.getElementById(id);
+const BAD = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
+
+// ---- shared state (other modules read/write S) ----
+export const S = { username: null, engine: null, options: null, params: null, pgn: null, game: null, result: null, ply: 0, flipped: false, abort: null };
+export const board = mountBoard($('board'));
+
+export function banner(msg, kind = 'error') {
+  const b = $('banner');
+  b.textContent = msg; b.className = kind === 'info' ? 'info' : ''; b.hidden = !msg;
+}
+export const badge = badgeHtml;
+
+// ---- engine ----
+export async function ensureEngine() {
+  if (S.engine) return true;
+  try {
+    const e = new Engine(connectNativeTransport());
+    S.options = await e.init();
+    S.engine = e;
+    return true;
+  } catch (err) {
+    banner(err.message);
+    return false;
+  }
+}
+export function resetEngine() { S.engine = null; }
+
+// Engine for retry/explore: reconnects (and re-applies UCI options) if the review dropped it.
+export async function engineReady() {
+  const fresh = !S.engine;
+  if (!(await ensureEngine())) return false;
+  if (fresh) { S.params ??= await loadParams(chrome.storage.local); await applyUci(); }
+  return true;
+}
+
+export async function applyUci() {
+  const uci = validateUci(S.options, S.params.uci);
+  if (S.params.review.classify.source === 'wdl') uci.UCI_ShowWDL = true; // engine only prints wdl when asked
+  for (const [name, value] of Object.entries(uci)) S.engine.setOption(name, value);
+  await S.engine.newGame();
+}
+
+// ---- running a review ----
+export async function startReview(pgn) {
+  banner('');
+  let game;
+  try { game = parseGame(pgn); } catch (e) { banner(e.message); return; }
+  if (!game.moves.length) { banner('Ván này chưa có nước đi nào.'); return; }
+  S.pgn = pgn;
+  S.params = await loadParams(chrome.storage.local);
+  const key = cacheKey(pgn, S.params);
+  const cached = await cache.get(key).catch(() => undefined);
+  if (cached) {
+    S.game = game; S.result = cached; S.ply = 0; S.flipped = playerColor() === 'b';
+    $('games').open = false; renderAll();
+    banner('Kết quả đã lưu từ lần phân tích trước (cùng ván, cùng tham số).', 'info');
+    return;
+  }
+  if (!(await ensureEngine())) return;
+  S.abort = new AbortController();
+  $('progress').hidden = false; $('b-analyze').disabled = true;
+  try {
+    await applyUci();
+    const result = await analyzeGame(game, S.engine, S.params.review, {
+      signal: S.abort.signal,
+      onProgress: (d, t) => { $('prog').max = t; $('prog').value = d; $('prog-text').textContent = `${d}/${t} vị trí`; },
+    });
+    cache.put(key, result).catch(() => {});
+    S.game = game; S.result = result; S.ply = 0;
+    S.flipped = playerColor() === 'b'; // show the user's side at the bottom
+    $('games').open = false;
+    renderAll();
+  } catch (e) {
+    if (e.name === 'AbortError') banner('Đã huỷ phân tích.', 'info');
+    else { banner(e.message); resetEngine(); }
+  } finally {
+    $('progress').hidden = true; $('b-analyze').disabled = false; S.abort = null;
+  }
+}
+
+// ---- rendering ----
+export const fenAt = (p) => (p === 0 ? S.game.startFen : S.game.moves[p - 1].fenAfter);
+const fmtEval = (s) => (s.mate !== undefined ? (s.mate === 0 ? '#' : `#${Math.abs(s.mate)}`) : `${s.cp > 0 ? '+' : ''}${(s.cp / 100).toFixed(1)}`);
+
+export function renderAll() {
+  const { result: r, game: g } = S;
+  const h = g.headers;
+  $('game-title').textContent = `${h.White ?? '?'} vs ${h.Black ?? '?'} · ${h.Result ?? ''}${r.opening ? ' · ' + r.opening.name : ''}`;
+  renderSummary(); renderMoves(); renderMoments(); renderPlayers();
+  goTo(0);
+}
+
+function renderPlayers() {
+  const h = S.game.headers;
+  const p = (c) => `<span class="pc ${c}"></span><strong>${esc((c === 'w' ? h.White : h.Black) ?? '?')}</strong> ${esc((c === 'w' ? h.WhiteElo : h.BlackElo) ?? '')}`;
+  const bottom = S.flipped ? 'b' : 'w';
+  $('player-bottom').innerHTML = p(bottom);
+  $('player-top').innerHTML = p(bottom === 'w' ? 'b' : 'w');
+}
+
+function renderSummary() {
+  const { result: r, game: { headers: h } } = S;
+  const side = (c, name) => `<div class="accside"><span class="who">${esc(name ?? '?')}</span>
+    <span class="accnum ${c}">${r.accuracy[c] === null ? '–' : r.accuracy[c].toFixed(1)}</span><span class="est" title="ước tính">≈${r.rating[c] ?? '–'}</span></div>`;
+  const rows = LABELS.filter((l) => r.counts.w[l] || r.counts.b[l]).map((l) =>
+    `<span class="lab t-${l}">${l[0].toUpperCase() + l.slice(1)}</span><span>${r.counts.w[l] || 0}</span>${badge(l)}<span>${r.counts.b[l] || 0}</span>`).join('');
+  const f1 = (v) => (v == null ? '–' : v.toFixed(0));
+  const phases = r.phaseAccuracy ? `<div class="phases"><span></span>${['Khai cuộc', 'Trung cuộc', 'Tàn cuộc'].map((t) => `<span>${t}</span>`).join('')}
+    ${['w', 'b'].map((c) => `<span class="who">${c === 'w' ? 'Trắng' : 'Đen'}</span>${PHASES.map((p) => `<b>${f1(r.phaseAccuracy[c][p])}</b>`).join('')}`).join('')}</div>` : ''; // old cached results have no phaseAccuracy
+  $('summary').innerHTML = `<div class="acc">${side('w', h.White)}${side('b', h.Black)}</div>${phases}<div class="cls">${rows}</div>`;
+}
+
+function renderMoves() {
+  const ms = S.result.moves;
+  let html = '';
+  ms.forEach((m, i) => {
+    if (m.color === 'w') html += `<div class="num">${Math.floor(i / 2) + 1}.</div>`;
+    else if (i === 0) html += '<div class="num">1.</div><div></div>';
+    html += `<button data-ply="${i + 1}">${badge(m.label)}${m.san}</button>`;
+    if (m.color === 'b' && i < ms.length - 1) { /* next row number added by next white move */ }
+  });
+  $('moves').innerHTML = html;
+  $('moves').onclick = (e) => { const b = e.target.closest('button[data-ply]'); if (b) goTo(+b.dataset.ply); };
+}
+
+function renderMoments() {
+  const r = S.result;
+  const chips = r.keyMoments.map((i) => {
+    const m = r.moves[i];
+    return `<button class="m" data-ply="${i + 1}">${badge(m.label)} ${Math.floor(i / 2) + 1}${m.color === 'w' ? '.' : '...'}${esc(m.san)}</button>`;
+  }).join('');
+  $('moments').innerHTML = `<strong>Key moments</strong> <button id="km-prev">◀</button><button id="km-next">▶</button> ${chips || '<em>Không có</em>'}`;
+  $('moments').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.ply) return goTo(+b.dataset.ply);
+    const plies = r.keyMoments.map((i) => i + 1);
+    const next = b.id === 'km-next' ? plies.find((p) => p > S.ply) : [...plies].reverse().find((p) => p < S.ply);
+    if (next) goTo(next);
+  };
+}
+
+export function goTo(p) {
+  if (!S.game) return;
+  const n = S.game.moves.length;
+  S.ply = Math.max(0, Math.min(n, p));
+  const fen = fenAt(S.ply);
+  const prev = S.ply > 0 ? S.game.moves[S.ply - 1] : null;
+  const arrows = [];
+  const next = S.result.moves[S.ply];
+  if ($('c-best').checked && next?.best) arrows.push({ from: next.best.uci.slice(0, 2), to: next.best.uci.slice(2, 4), color: 'green' });
+  const lab = prev ? S.result.moves[S.ply - 1].label : null;
+  board.set(fen, {
+    mark: lab ? { square: prev.uci.slice(2, 4), html: badge(lab) } : undefined,
+    lastMove: prev ? [prev.uci.slice(0, 2), prev.uci.slice(2, 4)] : undefined,
+    arrows, turn: fen.split(' ')[1] === 'w' ? 'white' : 'black',
+    orientation: S.flipped ? 'black' : 'white',
+  });
+  const win = S.result.graph[S.ply];
+  $('evalfill').style.height = `${S.flipped ? 100 - win : win}%`;
+  $('evalfill').style.bottom = S.flipped ? 'auto' : '0';
+  $('evalfill').style.top = S.flipped ? '0' : 'auto';
+  const whiteAhead = win >= 50, atBottom = whiteAhead !== S.flipped; // the number sits on the leader's side
+  const et = $('evaltext');
+  et.textContent = prev ? fmtEval(S.result.moves[S.ply - 1].evalAfter) : '0.0';
+  et.className = whiteAhead ? 'w' : 'b';
+  et.style.top = atBottom ? 'auto' : '0'; et.style.bottom = atBottom ? '0' : 'auto';
+  document.querySelectorAll('#moves button').forEach((b) => b.classList.toggle('cur', +b.dataset.ply === S.ply));
+  const cur = document.querySelector('#moves button.cur'); // scroll only the list, never the page
+  if (cur) { const box = $('moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - box.clientHeight / 2); }
+  renderGraph($('graph'), S.result.graph, S.ply, goTo);
+  renderCoach();
+  document.dispatchEvent(new CustomEvent('ply-changed'));
+}
+
+export function playerColor() {
+  const u = S.username?.toLowerCase();
+  if (!u) return null;
+  const h = S.game.headers;
+  return h.White?.toLowerCase() === u ? 'w' : h.Black?.toLowerCase() === u ? 'b' : null;
+}
+
+function renderCoach() {
+  const m = S.ply > 0 ? S.result.moves[S.ply - 1] : null;
+  if (!m) { $('coach').innerHTML = '<div class="detail">Chọn một nước đi (hoặc dùng ← →) để xem nhận xét.</div>'; return; }
+  const t = coachText(m, { playerColor: playerColor() });
+  $('coach').innerHTML = `<div class="head t-${m.label}">${badge(m.label)} ${esc(t.headline)}</div><div class="detail">${esc(t.detail)}</div>`;
+}
+
+// ---- wiring ----
+$('b-first').onclick = () => goTo(0);
+$('b-prev').onclick = () => goTo(S.ply - 1);
+$('b-next').onclick = () => goTo(S.ply + 1);
+$('b-last').onclick = () => goTo(1e9);
+$('b-flip').onclick = () => { S.flipped = !S.flipped; if (S.game) { renderPlayers(); goTo(S.ply); } };
+$('c-best').onchange = () => goTo(S.ply);
+$('b-analyze').onclick = () => startReview($('pgn').value);
+$('b-cancel').onclick = () => { S.abort?.abort(); S.engine?.stop(); };
+document.addEventListener('keydown', (e) => {
+  if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowLeft') goTo(S.ply - 1);
+  else if (e.key === 'ArrowRight') goTo(S.ply + 1);
+  else if (e.key === 'Home') goTo(0);
+  else if (e.key === 'End') goTo(1e9);
+});
+$('params-d').ontoggle = async (e) => {
+  if (!e.target.open) return;
+  if (!(await ensureEngine())) { e.target.open = false; return; }
+  S.params ??= await loadParams(chrome.storage.local);
+  let timer;
+  mountParamsPanel($('params'), {
+    options: S.options, params: S.params,
+    onChange: (p) => { clearTimeout(timer); timer = setTimeout(() => saveParams(chrome.storage.local, p), 300); },
+    onButton: (name) => S.engine.setOption(name, null),
+    onRerun: () => { if (S.pgn) { e.target.open = false; startReview(S.pgn); } else banner('Chưa có ván nào để phân tích lại.'); },
+  });
+};
+
+// ---- boot ----
+// A pending game is set by the background script (notification click / auto-open); it may arrive while the page is open.
+async function consumePending() {
+  const { pendingGame } = await chrome.storage.session.get('pendingGame');
+  if (!pendingGame?.pgn) return;
+  await chrome.storage.session.remove('pendingGame');
+  if (S.abort) { S.abort.abort(); S.engine?.stop(); while (S.abort) await new Promise((r) => setTimeout(r, 50)); }
+  $('pgn').value = pendingGame.pgn;
+  startReview(pendingGame.pgn);
+}
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingGame?.newValue) consumePending(); });
+
+board.set(new Chess().fen());
+$('coach').innerHTML = '<div class="detail">Ván vừa kết thúc sẽ tự hiện thông báo. Hoặc mở “Ván gần đây / PGN” bên dưới.</div>';
+(async () => {
+  S.username = (await chrome.storage.local.get('username')).username ?? null;
+  loadOpenings(await (await fetch('data/openings.json')).json());
+  consumePending();
+})();
