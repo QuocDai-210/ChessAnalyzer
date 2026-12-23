@@ -99,7 +99,7 @@ export async function startReview(pgn, { force = false } = {}) {
     const key = cacheKey(pgn, S.params);
     const cached = force ? undefined : await cache.get(key).catch(() => undefined);
     if (cached) {
-      S.game = game; S.result = cached; S.ply = 0; S.flipped = playerColor() === 'b';
+      S.game = game; S.result = cached; S.ply = 0; S.flipped = startFlipped();
       renderAll(); showTab('moves');
       banner('Kết quả đã lưu từ lần phân tích trước (cùng ván, cùng tham số).', 'info');
       return;
@@ -119,7 +119,7 @@ export async function startReview(pgn, { force = false } = {}) {
     });
     cache.put(key, result).catch(() => {});
     S.game = game; S.result = result; S.ply = 0;
-    S.flipped = playerColor() === 'b'; // show the user's side at the bottom
+    S.flipped = startFlipped(); // show the user's side at the bottom
     renderAll(); showTab('moves'); banner('');
   } catch (e) {
     if (signal.aborted) banner('Đã huỷ phân tích.', 'info');
@@ -240,6 +240,9 @@ function scrollToCurrent() {
   if (cur) { const box = $('moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - box.clientHeight / 2); }
 }
 
+// Board side at game start: the saved "Hướng bàn cờ" option (auto = the user's side at the bottom).
+export const startFlipped = () => { const o = $('o-orient').value; return o === 'black' || (o === 'auto' && playerColor() === 'b'); };
+
 export function playerColor() {
   const u = S.username?.toLowerCase();
   if (!u) return null;
@@ -261,6 +264,11 @@ $('b-next').onclick = () => goTo(S.ply + 1);
 $('b-last').onclick = () => goTo(1e9);
 $('b-flip').onclick = () => { S.flipped = !S.flipped; if (S.game) { renderPlayers(); goTo(S.ply); } };
 $('c-best').onchange = () => goTo(S.ply);
+chrome.storage.local.get('orient').then(({ orient }) => { if (orient) $('o-orient').value = orient; });
+$('o-orient').onchange = () => {
+  chrome.storage.local.set({ orient: $('o-orient').value });
+  if (S.game) { S.flipped = startFlipped(); renderPlayers(); goTo(S.ply); }
+};
 $('b-analyze').onclick = () => startReview($('pgn').value);
 $('b-cancel').onclick = () => { S.abort?.abort(); S.engine?.stop(); };
 document.addEventListener('keydown', (e) => {
