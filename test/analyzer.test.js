@@ -39,7 +39,8 @@ test("fool's mate: terminal never sent to engine; g4 is a blunder, Qh4# is best"
   assert.equal(r.moves[3].label, 'best');
   assert.equal(r.graph.length, 5);
   assert.equal(r.graph[4], 0);               // black mated white
-  assert.ok(r.accuracy.w < r.accuracy.b);
+  assert.equal(r.accuracy.w, null);           // first 4 moves per side are not counted in accuracy
+  assert.equal(r.accuracy.b, null);
   assert.deepEqual(r.keyMoments, [2]);
   assert.equal(r.counts.w.blunder, 1);
   assert.equal(r.phaseAccuracy.w.opening, r.accuracy.w); // all 4 plies are opening

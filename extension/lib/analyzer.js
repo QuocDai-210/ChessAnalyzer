@@ -5,6 +5,7 @@ import { classifyMove } from './classify.js';
 import { applySpecial, DEFAULT_SPECIAL } from './special.js';
 import { lookup } from './openings.js';
 
+const SKIP_PLIES = 8;
 export const LABELS = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 const KEY_LABELS = new Set(['brilliant', 'great', 'miss', 'mistake', 'blunder']);
 
@@ -90,8 +91,10 @@ export async function analyzeGame(game, engines, params, hooks = {}) {
       evalAfter, bestScore: before.lines[0].score, best: bestUci ? { uci: bestUci, san: bestSan } : null, pv: before.lines[0].pv, opening });
     result.counts[m.color][label]++;
     const entry = { acc: moveAccuracy(base.winBefore, base.winAfter, co.accuracyFactor), winBefore: base.winBefore };
-    perColor[m.color].push(entry);
-    perPhase[m.color][gamePhase(m.fenBefore, i)].push(entry);
+    if (i >= SKIP_PLIES) { // chess.com-like: first 4 moves per side not counted (fit: MAE 5.0 -> 4.55)
+      perColor[m.color].push(entry);
+      perPhase[m.color][gamePhase(m.fenBefore, i)].push(entry);
+    }
     if (KEY_LABELS.has(label)) result.keyMoments.push(i);
   });
 
