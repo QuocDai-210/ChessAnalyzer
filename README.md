@@ -31,3 +31,4 @@ Một trang duy nhất (bấm biểu tượng extension, hoặc bấm thông bá
   Kịch bản có sẵn: `node scripts/e2e.mjs scripts/e2e-engine.mjs` (Explore, Retry, preset, Phân tích lại dùng chung engine).
 - `node scripts/build-openings.js` — tải lại dữ liệu khai cuộc từ lichess-org/chess-openings (CC0).
 # ChessAnalyzer
+# ChessAnalyzer
