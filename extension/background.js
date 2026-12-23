@@ -12,6 +12,6 @@ async function openReview(pgn) {
 
 // content.js reads the finished game from the chess.com page and sends its PGN.
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg?.type === 'analyze' && sender.id === chrome.runtime.id && msg.pgn) openReview(msg.pgn);
+  if (msg?.type === 'analyze' && sender.id === chrome.runtime.id) openReview(msg.pgn);
 });
 chrome.action.onClicked.addListener(() => openReview());

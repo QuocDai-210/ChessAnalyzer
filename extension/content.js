@@ -13,7 +13,7 @@ function buildPgn(sans, white = '?', black = '?', result = '*') {
 }
 
 function readSans() {
-  return [...document.querySelectorAll('.main-line-ply')]
+  return [...document.querySelectorAll('.main-line-ply, .node.white-move, .node.black-move')]
     .map((el) => (el.querySelector('[data-figurine]')?.dataset.figurine ?? '') + (el.textContent ?? '').trim())
     .filter(Boolean);
 }
@@ -30,21 +30,32 @@ function readGame() {
   return buildPgn(sans, white, black, result);
 }
 
+// The move list may still be rendering when the game-over box appears: retry for ~4 s.
+async function waitPgn() {
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const pgn = findPgn() ?? readGame();
+    if (pgn) return pgn;
+  }
+  return null;
+}
+
 function popup(pgn) {
   document.getElementById('sgr-popup')?.remove();
   const d = document.createElement('div');
   d.id = 'sgr-popup';
   d.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647;background:#262421;color:#fff;font:14px sans-serif;padding:14px 16px;border-radius:8px;box-shadow:0 4px 18px #0008;display:flex;gap:12px;align-items:center';
   const msg = document.createElement('span');
-  msg.textContent = pgn ? 'Ván đã kết thúc.' : 'Ván kết thúc nhưng không đọc được nước đi.';
+  msg.textContent = pgn ? 'Ván đã kết thúc.' : `Không đọc được nước đi (${readSans().length} nước, ${document.querySelectorAll('.node').length} node).`;
   d.append(msg);
-  if (pgn) {
-    const go = document.createElement('button');
-    go.textContent = 'Phân tích';
-    go.style.cssText = 'background:#81b64c;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer';
-    go.onclick = () => { chrome.runtime.sendMessage({ type: 'analyze', pgn }); d.remove(); };
-    d.append(go);
-  }
+  const go = document.createElement('button');
+  go.textContent = 'Phân tích';
+  go.style.cssText = 'background:#81b64c;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer';
+  go.onclick = async () => {
+    try { await chrome.runtime.sendMessage({ type: 'analyze', pgn }); d.remove(); } // pgn null: just opens the review page
+    catch { msg.textContent = 'Extension vừa được reload: tải lại trang này.'; }
+  };
+  d.append(go);
   const x = document.createElement('button');
   x.textContent = '×';
   x.style.cssText = 'background:none;border:0;color:#aaa;font-size:18px;cursor:pointer';
@@ -57,7 +68,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
   let shown = false;
   new MutationObserver(() => {
     const over = !!document.querySelector(SEL.over);
-    if (over && !shown) { shown = true; setTimeout(() => popup(findPgn() ?? readGame()), 500); } // let the move list settle
+    if (over && !shown) { shown = true; waitPgn().then(popup); }
     if (!over) shown = false; // next game on the same tab
   }).observe(document.body, { childList: true, subtree: true });
 }
