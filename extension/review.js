@@ -217,9 +217,10 @@ export function goTo(p) {
   const fen = fenAt(S.ply);
   const prev = S.ply > 0 ? S.game.moves[S.ply - 1] : null;
   const arrows = [];
-  const next = S.result.moves[S.ply];
-  if ($('c-best').checked && next?.best) arrows.push({ from: next.best.uci.slice(0, 2), to: next.best.uci.slice(2, 4), color: 'green' });
-  const lab = prev ? S.result.moves[S.ply - 1].label : null;
+  const played = prev ? S.result.moves[S.ply - 1] : null;
+  // best move shown after the move is played (chess.com style), not before; skipped when the player already played it
+  if ($('c-best').checked && played?.best && played.best.uci !== prev.uci) arrows.push({ from: played.best.uci.slice(0, 2), to: played.best.uci.slice(2, 4), color: 'green' });
+  const lab = played?.label ?? null;
   board.set(fen, {
     mark: lab ? { square: prev.uci.slice(2, 4), html: badge(lab) } : undefined,
     lastMove: prev ? [prev.uci.slice(0, 2), prev.uci.slice(2, 4)] : undefined,
