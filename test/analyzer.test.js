@@ -80,3 +80,12 @@ test('single legal move is forced even when engine returns fewer lines than mult
   const r = await analyzeGame(g, fakeEngine(), P);
   assert.equal(r.moves[0].label, 'forced');
 });
+test('several engines share the positions and give the same result as one', async () => {
+  const g = parseGame('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *');
+  const slow = (ms) => { const e = fakeEngine(); const a = e.analyze; e.analyze = async (...x) => { await new Promise((r) => setTimeout(r, ms)); return a(...x); }; return e; };
+  const pool = [slow(5), slow(1), slow(3)];
+  const r = await analyzeGame(g, pool, P);
+  assert.deepEqual(r, await analyzeGame(g, fakeEngine(), P));
+  assert.equal(pool.flatMap((e) => e.calls).length, 7);           // each position once
+  assert.ok(pool.every((e) => e.calls.length > 0));
+});

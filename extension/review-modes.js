@@ -1,6 +1,6 @@
 // Retry and Explore modes. Both leave automatically when the user navigates the review (ply-changed).
 import { Chess } from './vendor/chess.js';
-import { S, board, goTo, banner, fenAt, playerColor, engineReady, badge } from './review.js';
+import { S, board, goTo, banner, fenAt, playerColor, engineReady, badge, moveNo, BUSY, setEval, showEvalAt, whiteScore } from './review.js';
 import { retryTargets, judgeRetry } from './lib/retry.js';
 import { winPct } from './lib/score.js';
 
@@ -15,7 +15,8 @@ const uciOf = (from, to, chess) => from + to + (chess.get(from)?.type === 'p' &&
 
 let mode = null; // 'retry' | 'explore' | null
 function exitMode() {
-  if (mode === 'explore') { S.engine?.stop(); $('lines').hidden = true; }
+  if (mode) S.engine?.stop();
+  if (mode === 'explore') $('lines').hidden = true;
   if (mode === 'retry') $('retry-box').hidden = true;
   mode = null;
   $('b-retry').classList.remove('active'); $('b-explore').classList.remove('active');
@@ -23,10 +24,11 @@ function exitMode() {
 document.addEventListener('ply-changed', exitMode);
 
 // ---------------- Retry ----------------
-const R = { targets: [], idx: 0, solved: false };
+const R = { targets: [], idx: 0, run: 0 };
 
 $('b-retry').onclick = async () => {
   if (mode === 'retry') { exitMode(); return goTo(S.ply); }
+  if (S.abort) return banner(BUSY, 'info');
   if (!S.result) return banner('Hãy phân tích một ván trước.', 'info');
   exitMode();
   const color = playerColor() ?? (S.flipped ? 'b' : 'w');
@@ -39,14 +41,16 @@ $('b-retry').onclick = async () => {
 };
 
 function showRetry(feedback = '', arrows = []) {
+  R.run++; S.engine?.stop(); // drops the verdict of a move still being checked
   const i = R.targets[R.idx];
   const m = S.result.moves[i];
   const chess = new Chess(m.fenBefore);
+  showEvalAt(i);
   const box = $('retry-box');
   box.hidden = false;
-  box.innerHTML = `<div><strong>Retry ${R.idx + 1}/${R.targets.length}</strong> — ${badge(m.label)} bạn đã đi ${m.san} ở nước ${Math.floor(i / 2) + 1}. Hãy tìm nước tốt hơn.</div>
+  box.innerHTML = `<div><strong>Retry ${R.idx + 1}/${R.targets.length}</strong> — ${badge(m.label)} bạn đã đi ${m.san} ở nước ${moveNo(m)}. Hãy tìm nước tốt hơn.</div>
     <div class="head">${feedback}</div>
-    <button id="r-hint">Gợi ý</button> <button id="r-solution">Xem đáp án</button> <button id="r-next">${R.idx + 1 < R.targets.length ? 'Bỏ qua / Tiếp' : 'Kết thúc'}</button>`;
+    <div class="row"><button id="r-hint">Gợi ý</button> <button id="r-solution">Xem đáp án</button> <button id="r-next">${R.idx + 1 < R.targets.length ? 'Bỏ qua / Tiếp' : 'Kết thúc'}</button></div>`;
   board.set(m.fenBefore, { orientation: orientation(), turn: chess.turn() === 'w' ? 'white' : 'black', arrows,
     movable: { dests: dests(chess), onMove: (from, to) => tryMove(i, chess, from, to) } });
   $('r-hint').onclick = () => showRetry(feedback, [{ from: m.best.uci.slice(0, 2), color: 'yellow' }]);
@@ -56,18 +60,24 @@ function showRetry(feedback = '', arrows = []) {
 
 async function tryMove(i, chess, from, to) {
   const m = S.result.moves[i];
-  const uci = uciOf(from, to, chess);
+  const uci = m.best.uci.startsWith(from + to) ? m.best.uci : uciOf(from, to, chess); // the answer may promote to a knight
+  const my = ++R.run;
   chess.move({ from, to, promotion: uci[4] });
   let verdict;
   if (uci === m.best.uci || chess.isCheckmate()) verdict = 'correct';
   else {
     $('retry-box').querySelector('.head').textContent = 'Đang kiểm tra…';
-    const r = await S.engine.analyze(chess.fen(), S.params.review.limit, 1);
+    let r;
+    try {
+      await S.engine.settle();
+      if (my !== R.run || mode !== 'retry') return;
+      r = await S.engine.analyze(chess.fen(), S.params.review.limit, 1);
+    } catch (e) { if (my === R.run) banner(e.message); return; }
+    if (my !== R.run || mode !== 'retry') return;
     const opp = r.lines[0];
     const winAfterTry = chess.isStalemate() || !opp ? 50 : 100 - winPct(opp.score, opp.wdl, S.params.review.classify);
     verdict = judgeRetry({ winBefore: m.winBefore, winAfterTry, thresholds: S.params.review.classify.thresholds });
   }
-  if (mode !== 'retry') return;
   showRetry(verdict === 'correct' ? '✔ Chính xác!' : `✘ Chưa phải. Thử nước khác (nước bạn đã đi: ${m.san}).`);
   if (verdict === 'correct') {
     board.set(chess.fen(), { orientation: orientation(), lastMove: [from, to] });
@@ -75,10 +85,11 @@ async function tryMove(i, chess, from, to) {
 }
 
 // ---------------- Explore ----------------
-const E = { chess: null, stack: [], run: 0, pending: null };
+const E = { chess: null, stack: [], run: 0 };
 
 $('b-explore').onclick = async () => {
   if (mode === 'explore') { exitMode(); return goTo(S.ply); }
+  if (S.abort) return banner(BUSY, 'info');
   if (!S.result) return banner('Hãy phân tích một ván trước.', 'info');
   exitMode();
   if (!(await engineReady())) return;
@@ -100,23 +111,28 @@ function exploreHere(lastMove) {
 
 async function runSearch() {
   const my = ++E.run;
-  S.engine.stop();
-  await E.pending?.catch(() => {}); // previous search must finish before a new one starts
+  await S.engine.settle(); // previous search must finish before a new one starts
   if (my !== E.run || mode !== 'explore') return;
   const fen = E.chess.fen();
-  if (E.chess.isGameOver()) { $('x-out').textContent = E.chess.isCheckmate() ? 'Chiếu hết.' : 'Hoà.'; return; }
+  if (E.chess.isGameOver()) {
+    const mate = E.chess.isCheckmate();
+    setEval(mate ? (E.chess.turn() === 'w' ? 0 : 100) : 50, mate ? { mate: 0 } : { cp: 0 });
+    $('x-out').textContent = mate ? 'Chiếu hết.' : 'Hoà.';
+    return;
+  }
   const whiteToMove = fen.split(' ')[1] === 'w';
   const infos = new Map();
   const draw = () => {
-    if (my !== E.run) return;
+    if (my !== E.run || mode !== 'explore') return;
+    const top = infos.get(1);
+    if (top) { const win = winPct(top.score, top.wdl, S.params.review.classify); setEval(whiteToMove ? win : 100 - win, whiteScore(fen, top.score)); }
     $('x-out').innerHTML = [...infos.values()].sort((a, b) => a.multipv - b.multipv).map((i) => {
       const sc = i.score.mate !== undefined ? `#${whiteToMove ? i.score.mate : -i.score.mate}` : `${((whiteToMove ? i.score.cp : -i.score.cp) / 100).toFixed(2)}`;
       return `<div><b>${sc}</b> d${i.depth} ${pvToSan(fen, i.pv)}</div>`;
     }).join('');
   };
   try {
-    E.pending = S.engine.analyze(fen, S.params.review.limit, S.params.review.exploreMultipv ?? 3, (i) => { infos.set(i.multipv, i); draw(); });
-    await E.pending;
+    await S.engine.analyze(fen, S.params.review.limit, S.params.review.exploreMultipv ?? 3, (i) => { infos.set(i.multipv, i); draw(); });
     draw();
   } catch (e) { if (my === E.run) banner(e.message); }
 }

@@ -37,6 +37,11 @@ test('fetchRecentGames reads only the newest months, newest game first, chess on
 });
 test('unknown user and failing month', async () => {
   await assert.rejects(fetchRecentGames('nobody', async () => { const e = new Error('nf'); e.status = 404; throw e; }, 2), /Không tìm thấy người dùng/);
-  const r = await fetchRecentGames('alice', fakeFetch('2026/12'), 2);
-  assert.deepEqual(r.map((g) => g.id), ['2003']);
+  const r = await fetchRecentGames('alice', fakeFetch('2026/11'), 2); // an older month failing is tolerated
+  assert.deepEqual(r.map((g) => g.id), ['1001', '1002']);
+  await assert.rejects(fetchRecentGames('alice', fakeFetch('2026/12'), 2), /boom/); // the newest is not
+});
+test('every month failing is an error, not an empty list', async () => {
+  const f = async (url) => { if (url.endsWith('/archives')) return { archives }; throw new Error('HTTP 429'); };
+  await assert.rejects(fetchRecentGames('alice', f, 2), /429/);
 });

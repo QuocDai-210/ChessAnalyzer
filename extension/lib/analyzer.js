@@ -26,7 +26,8 @@ export function parseGame(pgn) {
 const white = (fen, v) => (fen.split(' ')[1] === 'w' ? v : 100 - v);
 const flip = (s) => (s.mate !== undefined ? { mate: -s.mate } : { cp: -s.cp });
 
-export async function analyzeGame(game, engine, params, hooks = {}) {
+// `engines`: one engine, or several that share the positions between them.
+export async function analyzeGame(game, engines, params, hooks = {}) {
   const { onProgress, signal } = hooks;
   const co = params.classify;
   const special = { ...DEFAULT_SPECIAL, ...co };
@@ -45,13 +46,15 @@ export async function analyzeGame(game, engine, params, hooks = {}) {
   const toAnalyze = [...new Set(terminal ? fens.slice(0, -1) : fens)];
 
   const evals = new Map();
-  for (const f of toAnalyze) {
+  const queue = [...toAnalyze];
+  await Promise.all([engines].flat().map(async (engine) => { while (queue.length) {
     signal?.throwIfAborted();
+    const f = queue.shift();
     const r = await engine.analyze(f, params.limit, params.multipv);
     const lines = r.lines.length ? r.lines : [{ multipv: 1, score: { cp: 0 }, pv: r.best ? [r.best] : [] }];
     evals.set(f, { lines });
     onProgress?.(evals.size, toAnalyze.length);
-  }
+  } }));
   signal?.throwIfAborted();
 
   const evalAt = (i) => (terminal && i === moves.length ? { terminal } : evals.get(fens[i]));

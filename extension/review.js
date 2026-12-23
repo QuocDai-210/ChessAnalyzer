@@ -1,7 +1,7 @@
 import { Chess } from './vendor/chess.js';
 import { Engine, connectNativeTransport } from './lib/engine.js';
 import { parseGame, analyzeGame, LABELS } from './lib/analyzer.js';
-import { loadParams, saveParams, validateUci } from './lib/params.js';
+import { loadParams, saveParams, validateUci, splitThreads } from './lib/params.js';
 import { mountParamsPanel } from './lib/ui-params.js';
 import { loadOpenings } from './lib/openings.js';
 import { mountBoard } from './lib/ui-board.js';
@@ -15,7 +15,6 @@ import { cacheKey, createCache, idbStore } from './lib/cache.js';
 const cache = createCache(idbStore(), 20);
 
 const $ = (id) => document.getElementById(id);
-const BAD = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 
 // ---- shared state (other modules read/write S) ----
 export const S = { username: null, engine: null, options: null, params: null, pgn: null, game: null, result: null, ply: 0, flipped: false, abort: null };
@@ -28,76 +27,130 @@ export function banner(msg, kind = 'error') {
 export const badge = badgeHtml;
 
 // ---- engine ----
+let connecting = null; // shared, so two callers never start two engines
 export async function ensureEngine() {
-  if (S.engine) return true;
+  if (S.engine && !S.engine.dead) return true;
+  return connecting ??= connect().finally(() => { connecting = null; });
+}
+async function connect() {
+  resetEngine();
+  let e;
   try {
-    const e = new Engine(connectNativeTransport());
+    e = new Engine(connectNativeTransport());
     S.options = await e.init();
     S.engine = e;
     return true;
   } catch (err) {
+    e?.close();
     banner(err.message);
     return false;
   }
 }
-export function resetEngine() { S.engine = null; }
+function resetEngine() { S.engine?.close(); S.engine = null; }
 
-// Engine for retry/explore: reconnects (and re-applies UCI options) if the review dropped it.
-export async function engineReady() {
-  const fresh = !S.engine;
-  if (!(await ensureEngine())) return false;
-  if (fresh) { S.params ??= await loadParams(chrome.storage.local); await applyUci(); }
-  return true;
+// Engine for retry/explore, with the current UCI options. False if a review took the engine meanwhile.
+let preparing = null;
+export const engineReady = () => (preparing ??= prepare().finally(() => { preparing = null; }));
+async function prepare() {
+  if (!(await ensureEngine()) || S.abort) return false;
+  try {
+    S.params ??= await loadParams(chrome.storage.local);
+    if (S.abort) return false;
+    await applyUci();
+  } catch (e) {
+    if (!S.abort) { banner(e.message); resetEngine(); }
+    return false;
+  }
+  return !S.abort;
 }
 
 export async function applyUci() {
+  await S.engine.settle(); // setoption blocks the engine until a search ends, so it would never read "stop"
+  await configure(S.engine, uciOptions());
+}
+function uciOptions() {
   const uci = validateUci(S.options, S.params.uci);
   if (S.params.review.classify.source === 'wdl') uci.UCI_ShowWDL = true; // engine only prints wdl when asked
-  for (const [name, value] of Object.entries(uci)) S.engine.setOption(name, value);
-  await S.engine.newGame();
+  return uci;
+}
+async function configure(engine, uci) {
+  for (const [name, value] of Object.entries(uci)) engine.setOption(name, value);
+  await engine.newGame();
 }
 
 // ---- running a review ----
-export async function startReview(pgn) {
+export const BUSY = 'Đang phân tích một ván. Hãy chờ xong hoặc bấm Huỷ.';
+export async function startReview(pgn, { force = false } = {}) {
+  if (S.abort) return banner(BUSY, 'info');
   banner('');
   let game;
   try { game = parseGame(pgn); } catch (e) { banner(e.message); return; }
   if (!game.moves.length) { banner('Ván này chưa có nước đi nào.'); return; }
-  S.pgn = pgn;
-  S.params = await loadParams(chrome.storage.local);
-  const key = cacheKey(pgn, S.params);
-  const cached = await cache.get(key).catch(() => undefined);
-  if (cached) {
-    S.game = game; S.result = cached; S.ply = 0; S.flipped = playerColor() === 'b';
-    $('games').open = false; renderAll();
-    banner('Kết quả đã lưu từ lần phân tích trước (cùng ván, cùng tham số).', 'info');
-    return;
-  }
-  if (!(await ensureEngine())) return;
-  S.abort = new AbortController();
-  $('progress').hidden = false; $('b-analyze').disabled = true;
+  S.abort = new AbortController(); // set before the first await: it is what marks the engine as taken
+  $('b-analyze').disabled = true;
+  const { signal } = S.abort;
+  const pool = []; // engines of this review only
+  const closePool = () => pool.splice(0).forEach((e) => e.close());
+  signal.addEventListener('abort', closePool);
   try {
-    await applyUci();
-    const result = await analyzeGame(game, S.engine, S.params.review, {
-      signal: S.abort.signal,
+    goTo(S.ply); // leaves retry/explore
+    S.pgn = pgn;
+    S.params = await loadParams(chrome.storage.local);
+    const key = cacheKey(pgn, S.params);
+    const cached = force ? undefined : await cache.get(key).catch(() => undefined);
+    if (cached) {
+      S.game = game; S.result = cached; S.ply = 0; S.flipped = playerColor() === 'b';
+      renderAll(); showTab('moves');
+      banner('Kết quả đã lưu từ lần phân tích trước (cùng ván, cùng tham số).', 'info');
+      return;
+    }
+    await preparing; // a Retry/Explore click may still be setting the engine up
+    if (!(await ensureEngine())) return;
+    $('progress').hidden = false; $('prog').value = 0; $('prog-text').textContent = '';
+    await S.engine.settle(); // leave the CPU to the review
+    const uci = uciOptions();
+    const { engines, ...share } = splitThreads(uci, S.params.review.limit.kind, game.moves.length + 1);
+    signal.throwIfAborted();
+    for (let i = 0; i < engines; i++) pool.push(new Engine(connectNativeTransport()));
+    await Promise.all(pool.map(async (e) => { await e.init(); await configure(e, { ...uci, ...share }); }));
+    const result = await analyzeGame(game, [...pool], S.params.review, {
+      signal,
       onProgress: (d, t) => { $('prog').max = t; $('prog').value = d; $('prog-text').textContent = `${d}/${t} vị trí`; },
     });
     cache.put(key, result).catch(() => {});
     S.game = game; S.result = result; S.ply = 0;
     S.flipped = playerColor() === 'b'; // show the user's side at the bottom
-    $('games').open = false;
-    renderAll();
+    renderAll(); showTab('moves'); banner('');
   } catch (e) {
-    if (e.name === 'AbortError') banner('Đã huỷ phân tích.', 'info');
+    if (signal.aborted) banner('Đã huỷ phân tích.', 'info');
     else { banner(e.message); resetEngine(); }
   } finally {
+    closePool();
     $('progress').hidden = true; $('b-analyze').disabled = false; S.abort = null;
   }
 }
 
 // ---- rendering ----
 export const fenAt = (p) => (p === 0 ? S.game.startFen : S.game.moves[p - 1].fenAfter);
-const fmtEval = (s) => (s.mate !== undefined ? (s.mate === 0 ? '#' : `#${Math.abs(s.mate)}`) : `${s.cp > 0 ? '+' : ''}${(s.cp / 100).toFixed(1)}`);
+export const moveNo = (m) => m.fenBefore.split(' ')[5]; // from the position: a PGN may start anywhere
+
+// Eval bar. `win` = White's win%, `score` = from White's side. White's part is always `win` tall, on White's side of the board.
+// The number has no sign: it sits on the side that is ahead.
+export function setEval(win, score) {
+  const fill = $('evalfill'), et = $('evaltext');
+  fill.style.height = `${win}%`;
+  fill.style.top = S.flipped ? '0' : 'auto'; fill.style.bottom = S.flipped ? 'auto' : '0';
+  const whiteAhead = win >= 50, atBottom = whiteAhead !== S.flipped, pawns = Math.abs(score.cp) / 100;
+  et.textContent = score.mate !== undefined ? `#${Math.abs(score.mate) || ''}` : pawns.toFixed(pawns < 9.95 ? 1 : 0); // 22px wide: no room for "12.3"
+  et.className = whiteAhead ? 'w' : 'b';
+  et.style.top = atBottom ? 'auto' : '0'; et.style.bottom = atBottom ? '0' : 'auto';
+}
+// `s` is from the side to move, as the engine reports it.
+export const whiteScore = (fen, s) => (fen.split(' ')[1] === 'w' ? s : s.mate !== undefined ? { mate: -s.mate } : { cp: -s.cp });
+export function showEvalAt(ply) {
+  const ms = S.result.moves;
+  setEval(S.result.graph[ply], ply > 0 ? ms[ply - 1].evalAfter : whiteScore(ms[0].fenBefore, ms[0].bestScore));
+}
 
 export function renderAll() {
   const { result: r, game: g } = S;
@@ -109,7 +162,8 @@ export function renderAll() {
 
 function renderPlayers() {
   const h = S.game.headers;
-  const p = (c) => `<span class="pc ${c}"></span><strong>${esc((c === 'w' ? h.White : h.Black) ?? '?')}</strong> ${esc((c === 'w' ? h.WhiteElo : h.BlackElo) ?? '')}`;
+  const p = (c) => `<span class="pc ${c}"></span><strong>${esc((c === 'w' ? h.White : h.Black) ?? '?')}</strong> ${esc((c === 'w' ? h.WhiteElo : h.BlackElo) ?? '')}
+    <span class="accnum ${c}" title="accuracy">${S.result.accuracy[c]?.toFixed(1) ?? '–'}</span>`;
   const bottom = S.flipped ? 'b' : 'w';
   $('player-bottom').innerHTML = p(bottom);
   $('player-top').innerHTML = p(bottom === 'w' ? 'b' : 'w');
@@ -131,10 +185,9 @@ function renderMoves() {
   const ms = S.result.moves;
   let html = '';
   ms.forEach((m, i) => {
-    if (m.color === 'w') html += `<div class="num">${Math.floor(i / 2) + 1}.</div>`;
-    else if (i === 0) html += '<div class="num">1.</div><div></div>';
+    if (m.color === 'w') html += `<div class="num">${moveNo(m)}.</div>`;
+    else if (i === 0) html += `<div class="num">${moveNo(m)}.</div><div></div>`;
     html += `<button data-ply="${i + 1}">${badge(m.label)}${m.san}</button>`;
-    if (m.color === 'b' && i < ms.length - 1) { /* next row number added by next white move */ }
   });
   $('moves').innerHTML = html;
   $('moves').onclick = (e) => { const b = e.target.closest('button[data-ply]'); if (b) goTo(+b.dataset.ply); };
@@ -144,7 +197,7 @@ function renderMoments() {
   const r = S.result;
   const chips = r.keyMoments.map((i) => {
     const m = r.moves[i];
-    return `<button class="m" data-ply="${i + 1}">${badge(m.label)} ${Math.floor(i / 2) + 1}${m.color === 'w' ? '.' : '...'}${esc(m.san)}</button>`;
+    return `<button class="m" data-ply="${i + 1}">${badge(m.label)} ${moveNo(m)}${m.color === 'w' ? '.' : '...'}${esc(m.san)}</button>`;
   }).join('');
   $('moments').innerHTML = `<strong>Key moments</strong> <button id="km-prev">◀</button><button id="km-next">▶</button> ${chips || '<em>Không có</em>'}`;
   $('moments').onclick = (e) => {
@@ -173,21 +226,17 @@ export function goTo(p) {
     arrows, turn: fen.split(' ')[1] === 'w' ? 'white' : 'black',
     orientation: S.flipped ? 'black' : 'white',
   });
-  const win = S.result.graph[S.ply];
-  $('evalfill').style.height = `${S.flipped ? 100 - win : win}%`;
-  $('evalfill').style.bottom = S.flipped ? 'auto' : '0';
-  $('evalfill').style.top = S.flipped ? '0' : 'auto';
-  const whiteAhead = win >= 50, atBottom = whiteAhead !== S.flipped; // the number sits on the leader's side
-  const et = $('evaltext');
-  et.textContent = prev ? fmtEval(S.result.moves[S.ply - 1].evalAfter) : '0.0';
-  et.className = whiteAhead ? 'w' : 'b';
-  et.style.top = atBottom ? 'auto' : '0'; et.style.bottom = atBottom ? '0' : 'auto';
+  showEvalAt(S.ply);
   document.querySelectorAll('#moves button').forEach((b) => b.classList.toggle('cur', +b.dataset.ply === S.ply));
-  const cur = document.querySelector('#moves button.cur'); // scroll only the list, never the page
-  if (cur) { const box = $('moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - box.clientHeight / 2); }
+  scrollToCurrent();
   renderGraph($('graph'), S.result.graph, S.ply, goTo);
   renderCoach();
   document.dispatchEvent(new CustomEvent('ply-changed'));
+}
+
+function scrollToCurrent() {
+  const cur = document.querySelector('#moves button.cur'); // scroll only the list, never the page
+  if (cur) { const box = $('moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - box.clientHeight / 2); }
 }
 
 export function playerColor() {
@@ -220,18 +269,24 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Home') goTo(0);
   else if (e.key === 'End') goTo(1e9);
 });
-$('params-d').ontoggle = async (e) => {
-  if (!e.target.open) return;
-  if (!(await ensureEngine())) { e.target.open = false; return; }
+export function showTab(name) {
+  document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.id !== `p-${name}`; });
+  document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === name));
+  if (name === 'moves') scrollToCurrent(); // a hidden list cannot scroll
+  if (name === 'params') openParams();
+  document.dispatchEvent(new CustomEvent('tab-shown', { detail: name }));
+}
+$('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
+async function openParams() {
+  if (!(await ensureEngine())) return showTab('moves');
   S.params ??= await loadParams(chrome.storage.local);
-  let timer;
   mountParamsPanel($('params'), {
     options: S.options, params: S.params,
-    onChange: (p) => { clearTimeout(timer); timer = setTimeout(() => saveParams(chrome.storage.local, p), 300); },
-    onButton: (name) => S.engine.setOption(name, null),
-    onRerun: () => { if (S.pgn) { e.target.open = false; startReview(S.pgn); } else banner('Chưa có ván nào để phân tích lại.'); },
+    onChange: (p) => saveParams(chrome.storage.local, p), // at once: "Phân tích lại" reads it back
+    onButton: (name) => S.engine?.setOption(name, null),
+    onRerun: () => { if (S.pgn) { showTab('moves'); startReview(S.pgn, { force: true }); } else banner('Chưa có ván nào để phân tích lại.'); },
   });
-};
+}
 
 // ---- boot ----
 // A pending game is set by the background script (notification click / auto-open); it may arrive while the page is open.
@@ -246,7 +301,7 @@ async function consumePending() {
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingGame?.newValue) consumePending(); });
 
 board.set(new Chess().fen());
-$('coach').innerHTML = '<div class="detail">Ván vừa kết thúc sẽ tự hiện thông báo. Hoặc mở “Ván gần đây / PGN” bên dưới.</div>';
+$('coach').innerHTML = '<div class="detail">Ván vừa kết thúc sẽ tự hiện thông báo. Hoặc chọn một ván trong tab “Ván đấu”.</div>';
 (async () => {
   S.username = (await chrome.storage.local.get('username')).username ?? null;
   loadOpenings(await (await fetch('data/openings.json')).json());

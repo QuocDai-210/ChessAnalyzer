@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { encode, createDecoder } from './framing.js';
 import { allowed } from './whitelist.js';
 
@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const send = (o) => process.stdout.write(encode(o));
 const { engine: enginePath } = JSON.parse(readFileSync(join(here, 'config.json'), 'utf8'));
 
-const sf = spawn(enginePath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+const sf = spawn(resolve(here, enginePath), [], { stdio: ['pipe', 'pipe', 'ignore'] });
 sf.on('error', (e) => { send({ t: 'error', message: `cannot start engine: ${e.message}` }); process.exit(1); });
 sf.on('exit', (code) => { send({ t: 'exit', code }); process.exit(0); });
 createInterface({ input: sf.stdout }).on('line', (line) => send({ t: 'line', line }));

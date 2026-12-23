@@ -97,7 +97,11 @@ export function mountParamsPanel(el, { options, params, onChange, onButton, onRe
     const t = e.target;
     if (!t.dataset?.path) return;
     const v = t.dataset.kind === 'toggle' ? t.checked : t.dataset.kind === 'number' ? Number(t.value) : t.value;
-    if (t.dataset.kind === 'number' && Number.isNaN(v)) return;
+    if (t.dataset.kind === 'number') {
+      // not checkValidity(): it also rejects values finer than `step`
+      if (t.value === '' || t.validity.rangeUnderflow || t.validity.rangeOverflow) { t.value = t.defaultValue; return; }
+      t.defaultValue = t.value;
+    }
     setPath(params, t.dataset.path, v);
     warn(); onChange(params);
   };

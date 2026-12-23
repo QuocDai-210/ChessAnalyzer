@@ -1,6 +1,7 @@
 import { paramsHash } from './params.js';
 
-export const cacheKey = (pgn, params) => `${paramsHash(pgn.replace(/\s+/g, ' ').trim())}-${paramsHash(params)}`;
+// Bump the version when results change for the same input; older entries are then ignored.
+export const cacheKey = (pgn, params) => `v2-${paramsHash(pgn.replace(/\s+/g, ' ').trim())}-${paramsHash(params)}`;
 
 // Keeps the `limit` most recently written results. `store` is an async key-value store.
 export function createCache(store, limit = 20) {
@@ -36,6 +37,5 @@ export function idbStore() {
     get: (k) => run('readonly', (s) => s.get(k)),
     set: (k, v) => run('readwrite', (s) => s.put(v, k)),
     delete: (k) => run('readwrite', (s) => s.delete(k)),
-    keys: () => run('readonly', (s) => s.getAllKeys()),
   };
 }

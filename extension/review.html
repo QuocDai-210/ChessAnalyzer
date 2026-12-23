@@ -12,6 +12,7 @@
 <header>
   <b class="logo">♞ Game Review</b>
   <input id="h-user" placeholder="tên chess.com" autocomplete="off" spellcheck="false">
+  <button id="h-reload" title="Tải lại danh sách ván mới nhất" aria-label="Tải lại danh sách ván mới nhất">↻</button>
   <label title="Mở thẳng phân tích khi ván kết thúc, thay vì chỉ hiện thông báo"><input type="checkbox" id="h-auto"> tự mở</label>
   <span id="game-title"></span>
 </header>
@@ -31,11 +32,27 @@
     <div id="progress" hidden><progress id="prog" max="1" value="0"></progress> <span id="prog-text"></span> <button id="b-cancel">Huỷ</button></div>
     <div id="coach"></div>
     <div id="retry-box" hidden></div>
-    <div id="summary"></div>
-    <svg id="graph" height="70"></svg>
-    <div id="moments"></div>
-    <div id="moves"></div>
     <div id="lines" hidden></div>
+
+    <nav id="tabs">
+      <button data-tab="moves" aria-pressed="false">Nước đi</button>
+      <button data-tab="summary" aria-pressed="false">Tổng quan</button>
+      <button data-tab="games" aria-pressed="true">Ván đấu</button>
+      <button data-tab="params" aria-pressed="false">Tham số</button>
+    </nav>
+    <div class="pane" id="p-moves" hidden>
+      <div id="moments"></div>
+      <div id="moves"></div>
+    </div>
+    <div class="pane" id="p-summary" hidden><div id="summary"></div></div>
+    <div class="pane" id="p-games">
+      <div id="view-history"></div>
+      <textarea id="pgn" rows="4" placeholder="Hoặc dán PGN…"></textarea>
+      <button id="b-analyze" class="primary">Phân tích PGN</button>
+    </div>
+    <div class="pane" id="p-params" hidden><div id="params"></div></div>
+
+    <svg id="graph" height="64"></svg>
     <div id="controls">
       <button id="b-first" title="Đầu (Home)">⏮</button><button id="b-prev" title="Lùi (←)">◀</button>
       <button id="b-next" title="Tiến (→)">▶</button><button id="b-last" title="Cuối (End)">⏭</button>
@@ -45,11 +62,6 @@
       <label><input type="checkbox" id="c-best" checked> gợi ý nước tốt nhất</label>
       <button id="b-retry">Retry</button><button id="b-explore">Explore</button>
     </div>
-    <details id="games" open><summary>Ván gần đây / PGN</summary>
-      <div id="view-history"></div>
-      <textarea id="pgn" rows="4" placeholder="Hoặc dán PGN…"></textarea> <button id="b-analyze" class="primary">Phân tích PGN</button>
-    </details>
-    <details id="params-d"><summary>Tham số</summary><div id="params"></div></details>
   </aside>
 </main>
 

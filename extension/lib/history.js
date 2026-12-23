@@ -20,15 +20,16 @@ export async function fetchRecentGames(username, fetchJson, monthsBack) {
   let list;
   try { list = await fetchJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`); }
   catch (e) { throw e.status === 404 ? new Error('Không tìm thấy người dùng') : e; }
-  const months = await Promise.all(list.archives.slice(-monthsBack).map((url) => fetchJson(url).catch(() => ({ games: [] }))));
+  const months = await Promise.allSettled(list.archives.slice(-monthsBack).map((url) => fetchJson(url)));
+  if (months.at(-1)?.status === 'rejected') throw months.at(-1).reason; // never pass off older games as the newest
   // shortcut: variants (chess960 etc.) skipped, the analyzer only handles standard chess
-  return months.flatMap((m) => m.games).filter((g) => g.rules === 'chess' && g.pgn)
+  return months.flatMap((m) => m.value?.games ?? []).filter((g) => g.rules === 'chess' && g.pgn)
     .map((g) => summarizeGame(g, u)).sort((a, b) => b.endTime - a.endTime);
 }
 
-// Default fetchJson: throws an Error carrying .status on HTTP failure.
-export async function fetchJson(url) {
-  const r = await fetch(url);
+// Default fetchJson: throws an Error carrying .status on HTTP failure. Adds the server's Last-Modified to the result.
+export async function fetchJson(url, init) {
+  const r = await fetch(url, init);
   if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
-  return r.json();
+  return { ...(await r.json()), lastModified: r.headers.get('last-modified') };
 }

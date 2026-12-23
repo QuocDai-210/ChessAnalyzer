@@ -7,6 +7,7 @@ export class Engine {
     this.t = transport;
     this.handler = null; // { line(l), fail(err) } for the single in-flight operation
     this.dead = null;
+    this.idle = null; // settles when the in-flight operation ends
     transport.onMessage((m) => {
       if (m.t === 'line') this.handler?.line(m.line);
       else if (m.t === 'error' || m.t === 'exit') {
@@ -19,7 +20,8 @@ export class Engine {
   _cmd(line) { this.t.send({ t: 'cmd', line }); }
 
   _run(start, onLine, timeoutMs) {
-    return new Promise((resolve, reject) => {
+    if (this.handler) return Promise.reject(new Error('analyze already running'));
+    const op = new Promise((resolve, reject) => {
       if (this.dead) return reject(new Error(`${this.dead}. ${HINT}`));
       let timer;
       const done = (fn, v) => { clearTimeout(timer); this.handler = null; fn(v); };
@@ -27,7 +29,12 @@ export class Engine {
       if (timeoutMs) timer = setTimeout(() => done(reject, new Error(`Engine không trả lời. ${HINT}`)), timeoutMs);
       start();
     });
+    this.idle = op.catch(() => {});
+    return op;
   }
+
+  // Stops the in-flight search and waits for it: the engine blocks on new commands until it ends.
+  async settle() { while (this.handler) { this.stop(); await this.idle; } }
 
   init() {
     const options = [];
@@ -42,15 +49,22 @@ export class Engine {
     this._cmd(value === null ? `setoption name ${name}` : `setoption name ${name} value ${value}`);
   }
 
-  newGame() {
+  async newGame() {
+    await this.settle();
     return this._run(() => { this._cmd('ucinewgame'); this._cmd('isready'); },
       (l, finish) => { if (l === 'readyok') finish(); }, 5000);
   }
 
-  stop() { this._cmd('stop'); }
+  stop() { if (!this.dead) this._cmd('stop'); }
+
+  // Ends the native host, and Stockfish with it.
+  close() {
+    this.dead ??= 'Engine đã đóng';
+    this.handler?.fail(new Error(this.dead));
+    this.t.close();
+  }
 
   analyze(fen, limit, multipv, onInfo) {
-    if (this.handler) return Promise.reject(new Error('analyze already running'));
     const byPv = new Map();
     return this._run(() => {
       this.setOption('MultiPV', multipv);

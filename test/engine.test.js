@@ -81,3 +81,26 @@ test('stop sends stop and the pending analyze still resolves', async () => {
   t.emit({ t: 'line', line: 'bestmove a2a3' });
   assert.equal((await p).best, 'a2a3');
 });
+test('newGame during a search stops it first, and both finish', async () => {
+  let searching = false;
+  const t = fake((l) => {
+    if (l.startsWith('go ')) searching = true;
+    if (l === 'stop' && searching) { searching = false; return ['bestmove a2a3']; }
+    return l === 'isready' && !searching ? ['readyok'] : [];
+  });
+  const e = new Engine(t);
+  const search = e.analyze('F', { kind: 'depth', value: 60 }, 1);
+  await e.newGame();
+  assert.equal((await search).best, 'a2a3');
+  assert.ok(t.sent.indexOf('stop') < t.sent.indexOf('ucinewgame'));
+});
+test('close ends the host and fails the pending operation', async () => {
+  const t = fake(() => []);
+  let closed = false;
+  t.close = () => { closed = true; };
+  const e = new Engine(t);
+  const p = e.analyze('F', { kind: 'depth', value: 5 }, 1);
+  e.close();
+  await assert.rejects(p);
+  assert.ok(closed);
+});

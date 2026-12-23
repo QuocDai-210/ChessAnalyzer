@@ -5,7 +5,7 @@ import { PRESETS } from '../extension/lib/params.js';
 
 const memStore = () => {
   const m = new Map();
-  return { get: async (k) => m.get(k), set: async (k, v) => void m.set(k, v), delete: async (k) => void m.delete(k), keys: async () => [...m.keys()], m };
+  return { get: async (k) => m.get(k), set: async (k, v) => void m.set(k, v), delete: async (k) => void m.delete(k) };
 };
 
 test('cacheKey ignores whitespace, reacts to params', () => {

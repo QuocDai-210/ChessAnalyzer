@@ -7,7 +7,7 @@ export function allowed(line) {
   if (!COMMANDS.has(first)) return false;
   if (first === 'setoption') {
     const m = /^setoption\s+name\s+(.*?)(?:\s+value\s+.*)?$/i.exec(line.trim());
-    if (!m || BLOCKED_OPTIONS.has(m[1].trim().toLowerCase())) return false;
+    if (!m || BLOCKED_OPTIONS.has(m[1].trim().replace(/\s+/g, ' ').toLowerCase())) return false;
   }
   return true;
 }

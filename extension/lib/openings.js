@@ -14,4 +14,3 @@ export function epd(fen) {
 
 export function loadOpenings(json) { table = json; }
 export function lookup(fen) { return table[epd(fen)] ?? null; }
-export function isBook(fen) { return lookup(fen) !== null; }

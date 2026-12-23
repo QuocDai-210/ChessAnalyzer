@@ -8,5 +8,5 @@ test('allows normal commands', () => {
 });
 test('rejects quit, debug log file, newlines, non-strings', () => {
   for (const l of ['quit', 'setoption name Debug Log File value /tmp/x', 'setoption name debug log file value /tmp/x',
-    'uci\nquit', 'bench', '', 42]) assert.equal(allowed(l), false, String(l));
+    'setoption name Debug  Log\tFile value /tmp/x', 'uci\nquit', 'bench', '', 42]) assert.equal(allowed(l), false, String(l));
 });
