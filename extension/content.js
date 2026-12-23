@@ -13,7 +13,7 @@ function buildPgn(sans, white = '?', black = '?', result = '*') {
 }
 
 function readSans() {
-  return [...document.querySelectorAll('.main-line-ply, .node.white-move, .node.black-move')]
+  return [...document.querySelectorAll('.main-line-ply')]
     .map((el) => (el.querySelector('[data-figurine]')?.dataset.figurine ?? '') + (el.textContent ?? '').trim())
     .filter(Boolean);
 }
@@ -28,16 +28,6 @@ function readGame() {
   const hdr = document.querySelector('.game-over-modal-header-component')?.className ?? '';
   const result = /whiteWon/.test(hdr) ? '1-0' : /blackWon/.test(hdr) ? '0-1' : /draw/i.test(hdr) ? '1/2-1/2' : '*';
   return buildPgn(sans, white, black, result);
-}
-
-// The move list may still be rendering when the game-over box appears: retry for ~4 s.
-async function waitPgn() {
-  for (let i = 0; i < 8; i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    const pgn = findPgn() ?? readGame();
-    if (pgn) return pgn;
-  }
-  return null;
 }
 
 function popup(pgn) {
@@ -67,7 +57,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
   let shown = false;
   new MutationObserver(() => {
     const over = !!document.querySelector(SEL.over);
-    if (over && !shown) { shown = true; waitPgn().then(popup); }
+    if (over && !shown) { shown = true; setTimeout(() => popup(findPgn() ?? readGame()), 500); } // let the move list settle
     if (!over) shown = false; // next game on the same tab
   }).observe(document.body, { childList: true, subtree: true });
 }
