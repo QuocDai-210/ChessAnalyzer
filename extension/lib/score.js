@@ -11,20 +11,10 @@ export function moveAccuracy(winBefore, winAfter, factor) {
   return clamp(103.1668 * Math.exp(-factor * (winBefore - winAfter)) - 3.1669, 0, 100);
 }
 
-const stddev = (xs) => {
-  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length);
-};
-
-// Lichess method: mean of (volatility-weighted mean, harmonic mean).
+// Plain mean of per-move accuracy. Fitted to 46 chess.com accuracies (MAE 3.8 vs 8.9 for lichess' weighted+harmonic mean).
 export function gameAccuracy(perMove) {
   if (!perMove.length) return null;
-  const weights = perMove.map((_, i) =>
-    clamp(stddev(perMove.slice(Math.max(0, i - 1), i + 2).map((m) => m.winBefore)), 0.5, 12));
-  const wsum = weights.reduce((a, b) => a + b, 0);
-  const weighted = perMove.reduce((a, m, i) => a + m.acc * weights[i], 0) / wsum;
-  const harmonic = perMove.length / perMove.reduce((a, m) => a + 1 / Math.max(m.acc, 0.1), 0);
-  return (weighted + harmonic) / 2;
+  return perMove.reduce((a, m) => a + m.acc, 0) / perMove.length;
 }
 
 const RATING_TABLE = [[40, 400], [60, 800], [75, 1200], [85, 1600], [92, 2000], [96, 2400], [99, 2800]];

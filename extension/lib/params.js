@@ -3,7 +3,7 @@ import { DEFAULT_SPECIAL } from './special.js';
 
 const review = (value, multipv) => ({
   limit: { kind: 'depth', value }, multipv, exploreMultipv: 3,
-  classify: { ...structuredClone(DEFAULT_CLASSIFY), ...DEFAULT_SPECIAL, accuracyFactor: 0.04354 },
+  classify: { ...structuredClone(DEFAULT_CLASSIFY), ...DEFAULT_SPECIAL, accuracyFactor: 0.15 },
 });
 
 // Threads = CPU threads in total: a review runs that many engines side by side (see splitThreads).

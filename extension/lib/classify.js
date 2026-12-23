@@ -4,7 +4,7 @@ export const DEFAULT_CLASSIFY = {
   thresholds: { excellent: 0.02, good: 0.05, inaccuracy: 0.10, mistake: 0.20 },
   missMinLoss: 0.10,
   source: 'logistic',
-  k: 0.00368208,
+  k: 0.003, // fitted to chess.com accuracies (lichess uses 0.00368)
   bookEnabled: true,
   bookMaxPly: 30,
 };

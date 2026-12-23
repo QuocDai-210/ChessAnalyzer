@@ -31,7 +31,7 @@ test('gameAccuracy', () => {
   assert.equal(gameAccuracy([]), null);
   assert.ok(Number.isFinite(gameAccuracy([{ acc: 90, winBefore: 50 }])));
   const v = gameAccuracy([{ acc: 100, winBefore: 50 }, { acc: 60, winBefore: 60 }, { acc: 80, winBefore: 40 }]);
-  assert.ok(v > 60 && v < 100);
+  assert.equal(v, 80); // plain mean: closest fit to chess.com's published accuracies
 });
 test('estimateRating', () => {
   assert.equal(estimateRating(null), null);

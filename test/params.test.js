@@ -11,7 +11,7 @@ test('presets match the plan', () => {
   assert.deepEqual([PRESETS.fast.review.limit, PRESETS.fast.review.multipv, PRESETS.fast.uci], [{ kind: 'depth', value: 12 }, 2, { Threads: 12, Hash: 256 }]);
   assert.deepEqual([PRESETS.balanced.review.limit.value, PRESETS.balanced.uci], [18, { Threads: 12, Hash: 512 }]);
   assert.deepEqual([PRESETS.deep.review.limit.value, PRESETS.deep.uci], [24, { Threads: 12, Hash: 1024 }]);
-  assert.equal(PRESETS.balanced.review.classify.accuracyFactor, 0.04354);
+  assert.equal(PRESETS.balanced.review.classify.accuracyFactor, 0.15);
 });
 test('loadParams: empty storage gives balanced; partial saved merges; unknown ignored', async () => {
   assert.deepEqual(await loadParams(memStorage()), PRESETS.balanced);
